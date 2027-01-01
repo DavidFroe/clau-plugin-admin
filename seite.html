@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rechner verwalten</title>
+<link rel="stylesheet" href="../_/clay.css">
+</head>
+<body>
+<h1>Rechner verwalten</h1>
+<div class="leise">Je Rechner eine Claude-Code-Sitzung mit Admin-Rechten. Dasselbe kannst du dem Propellerbot sagen.</div>
+<div id="seite"></div>
+<script src="../_/clay.js"></script>
+<script>
+const rechner = clay.auswahl({name: 'rechner', titel: 'Rechner',
+  quelle: {werkzeug: 'status', lies: t => t.split('\n').slice(1).map(z => z.split(':')[0])}});
+const r = () => ({rechner: rechner() || 'hier'});
+clay.karte({titel: 'Auftrag', werkzeug: 'auftrag', knopf: 'Losschicken', offen: true, werte: () => ({...r(), warten: 20}), felder: [
+  {name: 'text', label: 'Was soll passieren? (installieren, entfernen, Updates, Dienste …)', art: 'lang', pflicht: true}]});
+clay.karte({titel: 'Ergebnis', werkzeug: 'ergebnis', knopf: 'Nachsehen', werte: r});
+clay.karte({titel: 'Steckbrief des Rechners', werkzeug: 'system', knopf: 'Erheben', werte: r, dauert: 'ein paar Sekunden'});
+clay.karte({titel: 'Neu starten', werkzeug: 'auftrag', knopf: 'Neu starten', bestaetigen: 'Den gewählten Rechner wirklich neu starten?',
+  werte: () => ({...r(), text: 'Starte den Rechner neu.', warten: 30})});
+clay.karte({titel: 'Modell', werkzeug: 'modell', knopf: 'Übernehmen', felder: [{name: 'modell', label: 'Modell der Admin-Sitzungen', art: 'liste',
+  quelle: {werkzeug: 'modell', lies: t => JSON.parse(t).auswahl.map(x => x[0])}}]});
+clay.karte({titel: 'Abbrechen', werkzeug: 'beenden', knopf: 'Abbrechen und frisch beginnen', werte: r,
+  bestaetigen: 'Laufenden Auftrag abbrechen und die Sitzung vergessen?'});
+clay.einrichtung({titel: 'Weitere Rechner', hinweis: 'SSH-Namen aus ~/.ssh/config des Rechners mit dem Bot; die Anmeldung muss ohne Passwort gehen.'});
+clay.alle();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "rechner",
+  "titel": "Rechner verwalten (Admin-Sitzung, Linux und Windows)",
+  "schalter": "CLAU_RECHNER",
+  "standard": "0",
+  "mcp": "rechner_mcp.py",
+  "persona": "persona.md",
+  "konfig": ["CLAU_RECHNER_MODELL", "CLAU_RECHNER_ZIELE"],
+  "einrichtung": [
+    {"key": "CLAU_RECHNER_MODELL", "frage": "Modell der Admin-Sitzung (sonnet, opus, haiku oder owl:<Nr>)", "art": "text", "standard": "sonnet"},
+    {"key": "CLAU_RECHNER_ZIELE", "frage": "Weitere Rechner per SSH (Namen aus ~/.ssh/config, mit Komma)", "art": "text", "standard": ""}
+  ],
+  "dienst": null
+}
