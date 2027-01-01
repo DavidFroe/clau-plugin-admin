@@ -82,7 +82,7 @@ def auswahl():
         with urllib.request.urlopen(urllib.request.Request(clau_conf.qq_url().rstrip("/") + "/v1/models", headers=kopf), timeout=10) as r:
             d = json.loads(r.read().decode("utf-8"))
         aus += [("owl:%s" % m["id"], "%s – %s" % (m["id"], m.get("name"))) for m in d.get("data", d)
-                if str(m.get("name", "")).startswith("Lokal") and "Image" not in str(m.get("name"))]
+                if str(m.get("name", "")).startswith("Lokal") and (m.get("context_window") or 0) >= 32768]   # keine Bild-/Ton-Modelle
     except Exception:  # noqa: BLE001 - ohne QuiteQue bleiben die Claude-Modelle
         pass
     if modell() not in [w for w, _ in aus]:
