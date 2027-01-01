@@ -12,8 +12,10 @@ Gesteuert über den Propellerbot (MCP) oder die Plugin-Seite in der App clay.
 
 ## Einrichten
 
-    clau --plugin-add <dieses Repo> --yes
+    clau --plugin-add https://github.com/DavidFroe/clau-plugin-admin.git
     clau --plugin-on rechner
+
+Aktualisieren: `clau --plugin-update rechner`. Das eingebaute Plugin `admin` (nur lesen und beraten) bleibt daneben bestehen.
 
 ## Was du wissen solltest
 
