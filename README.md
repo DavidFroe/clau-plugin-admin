@@ -18,6 +18,9 @@ Ist das Plugin eingeschaltet, bekommt clay einen eigenen Reiter:
   das ohne Root nennt. Intel-Grafik nennt unter Linux nur den Takt.
 - Knöpfe: Standby, Neustart, Bildschirm an/aus, Updates (Paketverwaltung, flatpak, snap; Windows: winget und Windows
   Update) und Entschlacken (Papierkorb, eigene temporäre Dateien, die seit drei Tagen unberührt sind, geladene Pakete).
+- Sitzungen (nur Linux): welche Claude-Code-Sitzungen laufen, was sie gerade zeigen, wie lange sie still sind und wie
+  viel Arbeitsspeicher sie halten; jede lässt sich beenden oder mit ihrem bisherigen Verlauf neu starten. Neu starten
+  geht nur, wenn etwas zum Fortsetzen gespeichert ist. Der Bot und seine Dienste stehen nicht in der Liste.
 - Energieregler, wenn der Rechner einen Akku hat. WLAN: Netz wählen, Kennwort setzen, Hotspot an und aus.
 
 Die Knöpfe laufen **ohne Modell und sofort**, nach einer Rückfrage in der App. Aus dem Standby weckt die App nichts
@@ -26,7 +29,7 @@ Hinweisen eines Rechners weg:
 
     sperre: neustart, standby, wlan
 
-(möglich: neustart, standby, bildschirm, updates, entschlacken, energie, wlan). Unter Windows laufen Bildschirm, Standby
+(möglich: neustart, standby, bildschirm, updates, entschlacken, energie, wlan, sitzungen). Unter Windows laufen Bildschirm, Standby
 und Updates als Aufgabe in der angemeldeten Sitzung: dafür muss jemand angemeldet sein, für Updates mit Adminrechten.
 
 ## Einrichten

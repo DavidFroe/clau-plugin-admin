@@ -68,13 +68,21 @@ def _antwort(r, ziel):
     raise AppFehler(502, "%s antwortet nicht%s" % (ziel, ": " + grund[-1][:200] if grund else ""))
 
 
+def _ohne_tmux(was):
+    if was == "sitzungen":
+        return None  # die Seite blendet die Karte dann aus
+    raise AppFehler(400, "Sitzungen lassen sich nur auf Linux-Rechnern steuern.")
+
+
 def auf(ziel, was, werte=None):
-    """Führt `was` auf dem Rechner aus: lesend (messen, wlan, aufraeumen) oder eine Aktion."""
+    """Führt `was` auf dem Rechner aus: lesend (messen, wlan, aufraeumen, sitzungen) oder eine Aktion."""
     auftrag = [was, werte or {}]
     zeit = 240 if was in ("entschlacken", "aufraeumen") else 90
     try:
         if ziel == "hier":
             if R.WINDOWS:
+                if was.startswith("sitzung"):
+                    return _ohne_tmux(was)
                 return _antwort(_powershell(auftrag, zeit=zeit), ziel)
             return G.antworte(auftrag)
         if ziel not in _art:
@@ -85,6 +93,8 @@ def auf(ziel, was, werte=None):
                 raise AppFehler(502, "%s ist per SSH nicht erreichbar." % ziel)
             _art[ziel] = "windows" if "Windows" in text else "linux"
         if _art[ziel] == "windows":
+            if was.startswith("sitzung"):
+                return _ohne_tmux(was)
             return _antwort(_powershell(auftrag, ziel, zeit), ziel)
         with open(os.path.join(HIER, "rechner_geraet.py"), encoding="utf-8") as f:
             quelle = f.read()
@@ -101,7 +111,8 @@ def auf(ziel, was, werte=None):
 
 
 def anfrage(methode, teile, daten, q, env):
-    """Was die Seite des Plugins aufruft: GET stand|wlan|aufraeumen, POST tun {aktion, …}."""
+    """Was die Seite des Plugins aufruft: GET stand|wlan|aufraeumen|sitzungen, POST tun {aktion, …} und
+    sitzung {tmux, tat: beenden|neustart}."""
     try:
         ziel = R.ziel_pruefen(q.get("ziel") or (daten or {}).get("ziel") or "")
     except R.Fehler as e:
@@ -111,7 +122,7 @@ def anfrage(methode, teile, daten, q, env):
     if methode == "GET" and was == "stand":
         return 200, {"ziele": R.ziele(), "ziel": ziel, "gesperrt": sorted(gesperrt),
                      "hinweise": hinweise if ziel != "hier" else "", "stand": auf(ziel, "messen")}
-    if methode == "GET" and was in ("wlan", "aufraeumen"):
+    if methode == "GET" and was in ("wlan", "aufraeumen", "sitzungen"):
         return 200, {was: auf(ziel, was)}
     if methode == "POST" and was == "tun":
         aktion = daten.get("aktion")
@@ -121,4 +132,8 @@ def anfrage(methode, teile, daten, q, env):
             raise AppFehler(403, "%s ist für %s gesperrt." % (NAMEN[aktion], ziel))
         werte = {k: v for k, v in daten.items() if k in ("an", "profil", "ssid", "kennwort")}
         return 200, {"meldung": auf(ziel, aktion, werte)}
+    if methode == "POST" and was == "sitzung":
+        if "sitzungen" in gesperrt:
+            raise AppFehler(403, "Sitzungen sind für %s gesperrt." % ziel)
+        return 200, {"meldung": auf(ziel, "sitzung", {"tmux": daten.get("tmux"), "tat": daten.get("tat")})}
     raise AppFehler(404, "Das gibt es hier nicht")

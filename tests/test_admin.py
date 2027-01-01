@@ -173,5 +173,83 @@ class Test(unittest.TestCase):
         A._art.clear()
 
 
+class Tmux:
+    """Spielt tmux: zwei echte Sitzungen, dazu der Bot und das Koppelfenster, die nie dazugehören dürfen."""
+
+    def __init__(self, ordner):
+        self.befehle, self.ordner = [], ordner
+
+    def __call__(self, befehl, eingabe=None, zeit=30, env=None):
+        self.befehle.append(befehl)
+        if befehl[:2] == ["tmux", "list-panes"]:
+            namen = ("clau-aaaaaaaa", "clau-bbbbbbbb", "clau-front-bot", "clau-koppeln")
+            return 0, "\n".join("%s|%d|%s" % (n, os.getpid(), self.ordner) for n in namen), ""
+        if befehl[:2] == ["tmux", "capture-pane"]:
+            strich = "─" * 40
+            return 0, "● Ich lese die Datei\n  Fertig.\n%s\n❯ angefangen\n%s\n  Opus · 12 %%" % (strich, strich), ""
+        return 0, "", ""
+
+
+class Sitzungen(unittest.TestCase):
+    def setUp(self):
+        self.heim = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.heim, True)
+        projekt = os.path.join(self.heim, ".claude", "projects", "-x")
+        os.makedirs(projekt)
+        with open(os.path.join(projekt, "aaaaaaaa-1111-2222-3333-444444444444.jsonl"), "w") as f:
+            f.write("{}\n")
+        cache = os.path.join(self.heim, ".cache", "clau", "tmux")
+        os.makedirs(cache)
+        self.skript = os.path.join(cache, "clau-aaaaaaaa.sh")
+        with open(self.skript, "w") as f:
+            f.write("action=new; sid=aaaaaaaa-1111-2222-3333-444444444444; name=Werkstatt; self=/x/clau.sh\n")
+        with open(os.path.join(cache, "clau-aaaaaaaa.name"), "w") as f:
+            f.write("Werkstatt\n")
+        self.tmux = Tmux(self.heim)
+        for p in (mock.patch.dict(os.environ, {"HOME": self.heim, "CCCLAU_DIR": "/nirgends", "XDG_CACHE_HOME": ""}),
+                  mock.patch.object(G, "lauf", self.tmux), mock.patch.object(G, "sitzung_env", return_value={}),
+                  mock.patch.object(G.time, "sleep")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def taten(self):
+        return [b[1] for b in self.tmux.befehle if b[:1] == ["tmux"] and b[1] in ("kill-session", "new-session")]
+
+    def test_liste_ohne_bot_und_koppelfenster(self):
+        liste = G.sitzungen()
+        self.assertEqual(["clau-bbbbbbbb", "clau-aaaaaaaa"], [s["tmux"] for s in liste])
+        a = liste[1]
+        self.assertEqual(("Werkstatt", True, ["● Ich lese die Datei", "Fertig."]), (a["name"], a["neustart"], a["zuletzt"]))
+        self.assertGreater(a["speicher"], 0)
+        self.assertFalse(liste[0]["neustart"])  # nichts gespeichert: nur beenden
+        self.assertEqual([], self.taten())
+
+    def test_neustart_setzt_fort_und_beendet_nie_ohne_rueckweg(self):
+        with self.assertRaisesRegex(G.Fehler, "läuft weiter"):
+            G.sitzung_tun("clau-bbbbbbbb", "neustart")
+        for falsch in ("clau-front-bot", "clau-koppeln", "clau-cccccccc", "", "clau-aaaaaaaa; rm"):
+            with self.assertRaises(G.Fehler):
+                G.sitzung_tun(falsch, "beenden")
+        with self.assertRaises(G.Fehler):
+            G.sitzung_tun("clau-aaaaaaaa", "löschen")
+        self.assertEqual([], self.taten())
+        self.assertEqual("Neu gestartet: Werkstatt", G.sitzung_tun("clau-aaaaaaaa", "neustart"))
+        self.assertEqual(["kill-session", "new-session"], self.taten())
+        self.assertIn("clau-aaaaaaaa.sh", self.tmux.befehle[-1][-1])
+        with open(self.skript) as f:
+            self.assertTrue(f.read().startswith("action=resume; "))
+        self.assertEqual("Beendet: Werkstatt", G.sitzung_tun("clau-aaaaaaaa", "beenden"))
+
+    def test_seite_reicht_nur_sitzung_und_tat_weiter(self):
+        with mock.patch.object(A, "auf", return_value="gut") as auf:
+            A.anfrage("POST", ["sitzung"], {"tmux": "clau-aaaaaaaa", "tat": "beenden", "boese": 1}, {}, {})
+            auf.assert_called_once_with("hier", "sitzung", {"tmux": "clau-aaaaaaaa", "tat": "beenden"})
+            with mock.patch.object(A, "sperren", return_value=({"sitzungen"}, "")):
+                with self.assertRaises(A.AppFehler):
+                    A.anfrage("POST", ["sitzung"], {"tmux": "clau-aaaaaaaa", "tat": "beenden"}, {}, {})
+        with self.assertRaises(A.AppFehler):     # lesend heißt lesend
+            A.anfrage("GET", ["sitzung"], {}, {}, {})
+
+
 if __name__ == "__main__":
     unittest.main()

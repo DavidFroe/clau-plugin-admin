@@ -51,6 +51,12 @@
   <input id="regler" type="range" min="0" max="2" step="1" aria-label="Energieprofil">
 </div>
 
+<div id="sitzungen" class="karte" hidden>
+  <div class="zeile"><span>Sitzungen</span><span id="sanzahl" class="leise"></span></div>
+  <div id="sliste"></div>
+  <div id="smeldung" class="leise"></div>
+</div>
+
 <details id="wlan" hidden>
   <summary>WLAN</summary>
   <button id="suchen" class="zweit">Netze neu suchen</button>
@@ -177,6 +183,9 @@ function zeigeZiele(liste) {
       $('kopf').textContent = 'misst …';
       $('log').hidden = true;
       sage('');
+      $('sitzungen').hidden = true;
+      $('smeldung').textContent = '';
+      setTimeout(ladeSitzungen, 0);
       Object.keys(KNOEPFE).forEach(k => { $(k).disabled = true; });
       zeigeZiele(liste);
       lade();
@@ -201,6 +210,66 @@ async function lade() {
   }
   // Andere Rechner werden per SSH gefragt: seltener.
   uhr = setTimeout(lade, ziel === 'hier' ? 3000 : 15000);
+}
+
+const ZUSTAND = {laeuft: 'arbeitet', wartet: 'wartet', fertig: 'fertig'};
+let suhr = 0;
+
+function zeigeSitzungen(liste) {
+  $('sitzungen').hidden = !liste;
+  if (!liste) return;
+  $('sanzahl').textContent = liste.length ? liste.length + ' laufen' : 'keine läuft';
+  const v = $('sliste');
+  v.textContent = '';
+  liste.forEach(s => {
+    const k = clay.neu('div', '', v);
+    k.style.cssText = 'margin-top:.9rem';
+    const kopf = clay.neu('div', '', k, 'zeile');
+    clay.neu('strong', s.name, kopf);
+    clay.neu('span', [ZUSTAND[s.zustand] || s.zustand, s.still_min > 0 ? 'still ' + s.still_min + ' min' : '',
+      mensch(s.speicher)].filter(Boolean).join(' · '), kopf, 'leise');
+    clay.neu('div', s.ordner, k, 'leise');
+    if (s.zuletzt.length) {
+      const bild = clay.neu('div', s.zuletzt.join('\n'), k, 'leise');
+      bild.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;font-family:monospace;font-size:.8rem';
+    }
+    const neu = clay.neu('button', 'Neu starten', k, 'zweit');
+    neu.disabled = !s.neustart || gesperrt.includes('sitzungen');
+    neu.onclick = () => {
+      if (confirm('„' + s.name + '“ auf ' + wer() + ' neu starten?\n\nWas sie gerade tut, bricht ab; der Verlauf bleibt.'))
+        sitzungTu(s.tmux, 'neustart');
+    };
+    const ende = clay.neu('button', 'Beenden', k, 'zweit');
+    ende.disabled = gesperrt.includes('sitzungen');
+    ende.onclick = () => {
+      if (confirm('„' + s.name + '“ auf ' + wer() + ' beenden?\n\nWas sie gerade tut, bricht ab.'))
+        sitzungTu(s.tmux, 'beenden');
+    };
+  });
+}
+
+async function ladeSitzungen() {
+  clearTimeout(suhr);
+  const fuer = ziel;
+  if (!document.hidden) {
+    try {
+      const d = await app(mit('sitzungen'));
+      if (fuer === ziel) zeigeSitzungen(d.sitzungen);
+    } catch (f) {
+      if (fuer === ziel) $('smeldung').textContent = f.message;
+    }
+  }
+  suhr = setTimeout(ladeSitzungen, ziel === 'hier' ? 8000 : 30000);
+}
+
+async function sitzungTu(tmux, tat) {
+  $('smeldung').textContent = '…';
+  try {
+    $('smeldung').textContent = (await app('sitzung', {tmux, tat, ziel})).meldung;
+  } catch (f) {
+    $('smeldung').textContent = f.message;
+  }
+  setTimeout(ladeSitzungen, 2000);
 }
 
 async function tu(koerper) {
@@ -310,8 +379,9 @@ clay.karte({titel: 'Abbrechen', werkzeug: 'beenden', knopf: 'Abbrechen und frisc
 clay.einrichtung({titel: 'Weitere Rechner', hinweis: 'SSH-Namen aus ~/.ssh/config des Rechners mit dem Bot; die Anmeldung muss ohne Passwort gehen.'});
 clay.alle();
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) lade(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { lade(); ladeSitzungen(); } });
 lade();
+ladeSitzungen();
 </script>
 </body>
 </html>

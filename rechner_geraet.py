@@ -4,6 +4,7 @@ import glob
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -530,6 +531,138 @@ def tun(aktion, werte):
     raise Fehler("Das kenne ich nicht.")
 
 
+# ---- Claude-Code-Sitzungen in tmux ----
+
+SITZUNG_RE = re.compile(r"^clau-[0-9a-f]{8}$")  # nie Bot-Dienste (clau-front-…) oder das Koppelfenster
+
+
+def _cache(*teile):
+    return os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "clau", "tmux", *teile)
+
+
+def _ccclau():
+    for ordner in (os.environ.get("CCCLAU_DIR"), os.path.expanduser("~/.local/share/ccclau")):
+        if ordner and os.path.isfile(os.path.join(ordner, "clau.sh")):
+            return ordner
+    return ""
+
+
+def _fenster():
+    """{Sitzung: (Prozess, Ordner)} aller Sitzungen, je erstes Fenster."""
+    rc, aus, _ = lauf(["tmux", "list-panes", "-a", "-F", "#{session_name}|#{pane_pid}|#{pane_current_path}"])
+    fenster = {}
+    for zeile in aus.splitlines() if rc == 0 else []:
+        teile = zeile.split("|", 2)
+        if len(teile) == 3 and SITZUNG_RE.match(teile[0]) and teile[1].isdigit():
+            fenster.setdefault(teile[0], (int(teile[1]), teile[2]))
+    return fenster
+
+
+def _belegt_je_baum(wurzeln):
+    """Arbeitsspeicher je Wurzelprozess samt allen Kindern, in Bytes (ungefähr: Geteiltes zählt mehrfach)."""
+    kinder, rss, seite = {}, {}, os.sysconf("SC_PAGE_SIZE")
+    for eintrag in os.listdir("/proc"):
+        if eintrag.isdigit():
+            felder = _datei("/proc/%s/stat" % eintrag).rsplit(")", 1)[-1].split()
+            if len(felder) > 21:
+                kinder.setdefault(int(felder[1]), []).append(int(eintrag))
+                rss[int(eintrag)] = int(felder[21]) * seite
+    summen = {}
+    for wurzel in wurzeln:
+        offen, summe = [wurzel], 0
+        while offen:
+            pid = offen.pop()
+            summe += rss.get(pid, 0)
+            offen.extend(kinder.get(pid, []))
+        summen[wurzel] = summe
+    return summen
+
+
+def _zuletzt(sitzung, zeilen=3):
+    """Die letzten Zeilen, die die Sitzung gerade zeigt, ohne das Eingabefeld darunter."""
+    rc, aus, _ = lauf(["tmux", "capture-pane", "-p", "-t", "=%s:" % sitzung])
+    alle = aus.splitlines() if rc == 0 else []
+    striche = [i for i, z in enumerate(alle) if z.strip().startswith("─" * 10)]
+    if len(striche) >= 2:
+        alle = alle[:striche[-2]]
+    return [z.strip()[:200] for z in alle if z.strip()][-zeilen:]
+
+
+def _sitzungsname(sitzung):
+    return _datei(_cache(sitzung + ".name")).strip()[:80]
+
+
+def _fortsetzen(sitzung):
+    """Der Befehl, mit dem die Sitzung samt bisherigem Verlauf wieder startet; "" heißt: es gäbe nichts fortzusetzen."""
+    kurz = sitzung[5:]
+    verlaeufe = glob.glob(os.path.expanduser("~/.claude/projects/*/%s*.jsonl" % kurz))
+    if not verlaeufe:
+        return ""
+    vorne = 'PATH="$HOME/.local/bin:$PATH" CLAU_UPDATE_CHECK=0 '
+    # Das Startskript von clau kennt Modell, Ordner und Rechte dieser Sitzung.
+    if re.search(r"(?m)^action=\w+; sid=%s" % kurz, _datei(_cache(sitzung + ".sh"))):
+        return vorne + "bash " + shlex.quote(_cache(sitzung + ".sh"))
+    ordner = _ccclau()
+    if not ordner or len(verlaeufe) != 1:
+        return ""
+    sid = os.path.basename(verlaeufe[0])[:-len(".jsonl")]
+    teile = ["bash", os.path.join(ordner, "clau.sh"), "--tmux-inner", "resume", sid, _sitzungsname(sitzung)]
+    return vorne + " ".join(shlex.quote(t) for t in teile) + " || { echo; echo Start fehlgeschlagen.; sleep 600; }"
+
+
+def sitzungen():
+    """Die laufenden Sitzungen: was sie tun, wie lange sie still sind, wie viel Arbeitsspeicher sie halten."""
+    fenster = _fenster()
+    if not fenster:
+        return []
+    stand, ordner = {}, _ccclau()
+    if ordner:
+        rc, aus, _ = lauf(["bash", os.path.join(ordner, "clau.sh"), "--spawn-list", "--json"], zeit=40)
+        try:
+            stand = {s["tmux"]: s for s in json.loads(aus)} if rc == 0 else {}
+        except (ValueError, KeyError, TypeError):
+            stand = {}
+    belegt = _belegt_je_baum([pid for pid, _ in fenster.values()])
+    liste = []
+    for sitzung, (pid, wo) in fenster.items():
+        s = stand.get(sitzung, {})
+        liste.append({"tmux": sitzung, "name": s.get("name") or _sitzungsname(sitzung) or sitzung, "ordner": wo,
+                      "zustand": s.get("zustand") or "", "still_min": s.get("still_min"), "speicher": belegt.get(pid, 0),
+                      "zuletzt": _zuletzt(sitzung), "neustart": bool(_fortsetzen(sitzung))})
+    return sorted(liste, key=lambda e: e["name"].lower())
+
+
+def sitzung_tun(sitzung, tat):
+    """Eine Sitzung beenden oder neu starten; liefert den Satz, den man danach liest."""
+    sitzung = str(sitzung or "")
+    fenster = _fenster()
+    if sitzung not in fenster:
+        raise Fehler("Diese Sitzung läuft nicht (mehr).")
+    if tat not in ("beenden", "neustart"):
+        raise Fehler("Das kenne ich nicht.")
+    name, wo = _sitzungsname(sitzung) or sitzung, fenster[sitzung][1]
+    # Erst sicher sein, dass sie wiederkommt, dann beenden.
+    befehl = _fortsetzen(sitzung) if tat == "neustart" else ""
+    if tat == "neustart" and not befehl:
+        raise Fehler("Bei dieser Sitzung ist nichts gespeichert, das sich fortsetzen ließe. Sie läuft weiter.")
+    skript = _cache(sitzung + ".sh")
+    rc, _, fehler = lauf(["tmux", "kill-session", "-t", "=" + sitzung])
+    if rc:
+        raise Fehler(fehler[-200:] or "Beenden ging nicht.")
+    if tat == "beenden":
+        return "Beendet: %s" % name
+    text = _datei(skript)
+    if "action=new;" in text:  # sonst legte sie dieselbe Kennung ein zweites Mal an
+        with open(skript, "w", encoding="utf-8") as f:
+            f.write(re.sub(r"(?m)^action=new;", "action=resume;", text))
+    time.sleep(1)
+    rc, _, fehler = lauf(["tmux", "new-session", "-d", "-s", sitzung, "-x", "200", "-y", "50", "-c",
+                          wo if os.path.isdir(wo) else os.path.expanduser("~"), befehl], env=sitzung_env())
+    if rc:
+        raise Fehler("Beendet, aber der Neustart ging nicht: %s" % fehler[-200:])
+    return "Neu gestartet: %s" % name
+
+
 def antworte(auftrag):
     was, werte = auftrag[0], auftrag[1] if len(auftrag) > 1 else {}
     if was == "messen":
@@ -538,6 +671,10 @@ def antworte(auftrag):
         return wlan()
     if was == "aufraeumen":
         return aufraeumen(False)
+    if was == "sitzungen":
+        return sitzungen()
+    if was == "sitzung":
+        return sitzung_tun(werte.get("tmux"), werte.get("tat"))
     return tun(was, werte)
 
 
