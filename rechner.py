@@ -302,7 +302,22 @@ def antwort_aus(ausgabe):
     return None
 
 
+def claude_aus():
+    """Wurde Claude Code ausdrücklich abgeschaltet (Plugin claude)? Unentschieden zählt nicht: das klärt ccclau selbst."""
+    wert = os.environ.get("CLAU_CLAUDE")
+    if wert not in ("0", "1"):
+        basis = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+        try:
+            with open(os.path.join(basis, "clau", "plugins", "claude.conf"), encoding="utf-8") as f:
+                wert = "0" if "AKTIV=0" in f.read().split() else "1"
+        except OSError:
+            wert = "1"
+    return wert == "0"
+
+
 def rufe_claude(ziel, m, sitzung, fort, systemdatei, text, run=subprocess.run):
+    if claude_aus():
+        raise Fehler("Claude Code ist ausgeschaltet: Admin-Aufträge brauchen das Plugin claude.")
     zusatz = ["--append-system-prompt-file", systemdatei, "--output-format", "json", "--strict-mcp-config"]
     umgebung = sauber()
     if ziel == "hier":

@@ -203,6 +203,17 @@ class Verlauf(unittest.TestCase):
         self.assertIsNone(G.grafik_verlauf(0))
 
 
+class Schalter(unittest.TestCase):
+    def test_ohne_plugin_claude_startet_nichts(self):
+        gerufen = []
+        with mock.patch.dict(os.environ, {"CLAU_CLAUDE": "0"}):
+            with self.assertRaisesRegex(A.R.Fehler, "Plugin claude"):
+                A.R.rufe_claude("hier", "sonnet", "s", False, "d", "t", run=lambda *a, **k: gerufen.append(a))
+        self.assertEqual([], gerufen)
+        with mock.patch.dict(os.environ, {"CLAU_CLAUDE": "1"}):
+            self.assertFalse(A.R.claude_aus())
+
+
 class Tmux:
     """Spielt tmux: zwei echte Sitzungen, dazu der Bot und das Koppelfenster, die nie dazugehören dürfen."""
 

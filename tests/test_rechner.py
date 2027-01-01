@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ["CLAU_RECHNER_ARBEIT"] = tempfile.mkdtemp()
 os.environ["CLAU_RECHNER_STUMM"] = "1"
 os.environ["CCCLAU_DIR"] = "/nirgends"
+os.environ["CLAU_CLAUDE"] = "1"  # unabhängig davon, was auf diesem Rechner eingeschaltet ist
 os.environ.pop("CLAU_RECHNER_MODELL", None)
 os.environ["CLAU_RECHNER_ZIELE"] = "tablet, -oProxyCommand=böse, nas"
 
