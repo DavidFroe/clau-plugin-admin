@@ -541,10 +541,14 @@ def _cache(*teile):
 
 
 def _ccclau():
-    for ordner in (os.environ.get("CCCLAU_DIR"), os.path.expanduser("~/.local/share/ccclau")):
-        if ordner and os.path.isfile(os.path.join(ordner, "clau.sh")):
-            return ordner
-    return ""
+    """Wie rechner.ccclau_ort; steht hier noch einmal, weil diese Datei über SSH allein läuft."""
+    ordner = os.environ.get("CCCLAU_DIR")
+    if not ordner:
+        befehl = shutil.which("clau") or os.path.expanduser("~/.local/bin/clau")
+        ordner = os.path.dirname(os.path.realpath(befehl))
+        if not os.path.isfile(os.path.join(ordner, "clau.sh")):
+            ordner = os.path.expanduser("~/.local/share/ccclau")
+    return ordner if os.path.isfile(os.path.join(ordner, "clau.sh")) else ""
 
 
 def _fenster():

@@ -29,9 +29,21 @@ class Fehler(Exception):
 
 # ---- Einstellungen ----
 
+def ccclau_ort():
+    """Das ccclau, mit dem hier gearbeitet wird: CCCLAU_DIR, sonst wohin der Befehl `clau` zeigt. Nicht überall ist das
+    die installierte Kopie unter ~/.local/share, und die kann dann Monate alt sein."""
+    ordner = os.environ.get("CCCLAU_DIR")
+    if not ordner:
+        befehl = shutil.which("clau") or os.path.expanduser("~/.local/bin/clau")
+        ordner = os.path.dirname(os.path.realpath(befehl))
+        if not os.path.isfile(os.path.join(ordner, "clau.sh")):
+            ordner = os.path.expanduser("~/.local/share/ccclau")
+    return ordner if os.path.isfile(os.path.join(ordner, "clau.sh")) else ""
+
+
 def ccclau():
-    ordner = os.environ.get("CCCLAU_DIR") or os.path.expanduser("~/.local/share/ccclau")
-    if not os.path.isfile(os.path.join(ordner, "clau.sh")):
+    ordner = ccclau_ort()
+    if not ordner:
         raise Fehler("ccclau wurde nicht gefunden.")
     if ordner not in sys.path:
         sys.path.append(ordner)

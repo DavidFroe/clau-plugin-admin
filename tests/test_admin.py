@@ -240,6 +240,21 @@ class Sitzungen(unittest.TestCase):
             self.assertTrue(f.read().startswith("action=resume; "))
         self.assertEqual("Beendet: Werkstatt", G.sitzung_tun("clau-aaaaaaaa", "beenden"))
 
+    def test_ccclau_ist_das_wohin_clau_zeigt(self):
+        def lege(ordner):
+            os.makedirs(os.path.join(self.heim, ordner))
+            with open(os.path.join(self.heim, ordner, "clau.sh"), "w") as f:
+                f.write("#!/bin/sh\n")
+            return os.path.realpath(os.path.join(self.heim, ordner))
+        alt, neu = lege(".local/share/ccclau"), lege("ccclau")
+        with mock.patch.dict(os.environ, {"CCCLAU_DIR": ""}), mock.patch("shutil.which", return_value=None):
+            for ort in (A.R.ccclau_ort, G._ccclau):
+                self.assertEqual(alt, os.path.realpath(ort()))  # ohne Befehl: die installierte Kopie
+            os.makedirs(os.path.join(self.heim, ".local/bin"))
+            os.symlink(os.path.join(neu, "clau.sh"), os.path.join(self.heim, ".local/bin/clau"))
+            for ort in (A.R.ccclau_ort, G._ccclau):
+                self.assertEqual(neu, ort())
+
     def test_seite_reicht_nur_sitzung_und_tat_weiter(self):
         with mock.patch.object(A, "auf", return_value="gut") as auf:
             A.anfrage("POST", ["sitzung"], {"tmux": "clau-aaaaaaaa", "tat": "beenden", "boese": 1}, {}, {})
