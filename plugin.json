@@ -4,6 +4,9 @@
   "schalter": "CLAU_RECHNER",
   "standard": "0",
   "mcp": "rechner_mcp.py",
+  "app": "app.py",
+  "reiter": "Admin",
+  "nur_admin": "1",
   "persona": "persona.md",
   "konfig": ["CLAU_RECHNER_MODELL", "CLAU_RECHNER_ZIELE"],
   "einrichtung": [

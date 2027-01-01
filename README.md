@@ -1,7 +1,7 @@
 # clau-plugin-admin („rechner“)
 
 Rechner verwalten über eine Claude-Code-Sitzung: Programme installieren und entfernen, Updates, Dienste, Neustart.
-Gesteuert über den Propellerbot (MCP) oder die Plugin-Seite in der App clay.
+Gesteuert über den Bot (MCP) oder den Reiter „Admin“ in der App clay.
 
 - Je Rechner eine fortlaufende Sitzung (`claude -p`, fortgesetzt mit `--resume`), die im Hintergrund arbeitet. Ohne tmux,
   deshalb unter Linux und Windows gleich.
@@ -9,6 +9,25 @@ Gesteuert über den Propellerbot (MCP) oder die Plugin-Seite in der App clay.
 - Modell wählbar: `sonnet` (Standard), `opus`, `haiku` oder ein lokales `owl:<Nr>` (braucht ccclau; unter Windows mit Git Bash).
 - Weitere Rechner per SSH (`CLAU_RECHNER_ZIELE`, Namen aus `~/.ssh/config`), Linux oder Windows.
 - Eigene Regeln je Rechner: `~/.local/share/clau-rechner/<Rechner>/hinweise.md` (gehen vor).
+
+## Der Reiter „Admin“ in der App
+
+Ist das Plugin eingeschaltet, bekommt clay einen eigenen Reiter:
+
+- Auslastung: Prozessor (je Kern), Arbeitsspeicher, Auslagerung, Grafik, Platten, Lüfter und Akku, soweit der Rechner
+  das ohne Root nennt. Intel-Grafik nennt unter Linux nur den Takt.
+- Knöpfe: Standby, Neustart, Bildschirm an/aus, Updates (Paketverwaltung, flatpak, snap; Windows: winget und Windows
+  Update) und Entschlacken (Papierkorb, eigene temporäre Dateien, die seit drei Tagen unberührt sind, geladene Pakete).
+- Energieregler, wenn der Rechner einen Akku hat. WLAN: Netz wählen, Kennwort setzen, Hotspot an und aus.
+
+Die Knöpfe laufen **ohne Modell und sofort**, nach einer Rückfrage in der App. Aus dem Standby weckt die App nichts
+wieder, und ein Wechsel des WLANs kann die Verbindung zum Rechner kappen. Einzelne Knöpfe nimmt eine Zeile in den
+Hinweisen eines Rechners weg:
+
+    sperre: neustart, standby, wlan
+
+(möglich: neustart, standby, bildschirm, updates, entschlacken, energie, wlan). Unter Windows laufen Bildschirm, Standby
+und Updates als Aufgabe in der angemeldeten Sitzung: dafür muss jemand angemeldet sein, für Updates mit Adminrechten.
 
 ## Einrichten
 

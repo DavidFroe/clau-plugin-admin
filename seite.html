@@ -3,30 +3,315 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rechner verwalten</title>
+<title>Admin</title>
 <link rel="stylesheet" href="../_/clay.css">
+<style>
+  [hidden] { display: none !important; }
+  .reihe { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+  .reihe button { margin: 0; padding: 8px 14px; }
+  .karte { border: 1px solid var(--rand); border-radius: 14px; padding: 4px 14px 14px; margin: 10px 0; background: var(--fuell); }
+  .zeile { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; margin-top: 12px; }
+  .zeile span:last-child { text-align: right; white-space: nowrap; }
+  .balken { height: 8px; border-radius: 4px; background: var(--rand); overflow: hidden; margin-top: 3px; }
+  .balken i { display: block; height: 100%; background: var(--akzent); }
+  .kerne { display: grid; grid-template-columns: repeat(auto-fill, minmax(22px, 1fr)); gap: 4px; margin-top: 6px; }
+  .kern { height: 34px; border-radius: 4px; background: var(--rand); display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .kern i { display: block; background: var(--akzent); }
+  .knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .knoepfe button { margin: 0; padding: 11px 6px; }
+  .netz { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--rand); cursor: pointer; }
+  .netz .leise { margin: 0; text-align: right; }
+  pre.log { max-height: 220px; overflow: auto; }
+  input[type=range] { padding: 0; border: 0; background: none; }
+</style>
 </head>
 <body>
-<h1>Rechner verwalten</h1>
-<div class="leise">Je Rechner eine Claude-Code-Sitzung mit Admin-Rechten. Dasselbe kannst du dem Propellerbot sagen.</div>
+<h1>Admin</h1>
+<div id="ziele" class="reihe" hidden></div>
+<div id="kopf" class="leise">misst …</div>
+<div id="fehler" class="fehler"></div>
+
+<div id="last" class="karte" hidden></div>
+
+<div class="karte">
+  <div class="knoepfe">
+    <button id="standby" disabled>Standby</button>
+    <button id="neustart" disabled>Neustart</button>
+    <button id="an" disabled>Bildschirm an</button>
+    <button id="aus" disabled>Bildschirm aus</button>
+    <button id="updates" disabled>Updates</button>
+    <button id="entschlacken" disabled>Entschlacken</button>
+  </div>
+  <div id="meldung" class="leise"></div>
+  <pre id="log" class="log" hidden></pre>
+</div>
+
+<div id="energie" class="karte" hidden>
+  <div class="zeile"><span>Energie</span><span id="profil"></span></div>
+  <input id="regler" type="range" min="0" max="2" step="1" aria-label="Energieprofil">
+</div>
+
+<details id="wlan" hidden>
+  <summary>WLAN</summary>
+  <button id="suchen" class="zweit">Netze neu suchen</button>
+  <div id="netze"></div>
+  <h2>Hotspot</h2>
+  <div id="hotspotstand" class="leise"></div>
+  <label>Name<input id="hname" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+  <label>Kennwort (ab 8 Zeichen)<input id="hpw" type="password" autocomplete="new-password"></label>
+  <button id="han">Hotspot an</button><button id="haus" class="zweit">Hotspot aus</button>
+</details>
+
+<div id="notizen" class="leise"></div>
+<h2>Admin-Sitzung</h2>
+<div class="leise">Alles Weitere erledigt eine Claude-Code-Sitzung mit Admin-Rechten. Dasselbe kannst du dem Bot sagen.</div>
 <div id="seite"></div>
 <script src="../_/clay.js"></script>
 <script>
-const rechner = clay.auswahl({name: 'rechner', titel: 'Rechner',
-  quelle: {werkzeug: 'status', lies: t => t.split('\n').slice(1).map(z => z.split(':')[0])}});
-const r = () => ({rechner: rechner() || 'hier'});
-clay.karte({titel: 'Auftrag', werkzeug: 'auftrag', knopf: 'Losschicken', offen: true, werte: () => ({...r(), warten: 20}), felder: [
-  {name: 'text', label: 'Was soll passieren? (installieren, entfernen, Updates, Dienste …)', art: 'lang', pflicht: true}]});
+'use strict';
+const $ = id => document.getElementById(id);
+const PROFIL = {'power-saver': 'Sparen', balanced: 'Ausgewogen', performance: 'Leistung'};
+const KNOEPFE = {standby: 'standby', neustart: 'neustart', an: 'bildschirm', aus: 'bildschirm', updates: 'updates', entschlacken: 'entschlacken'};
+let ziel = 'hier', stand = null, gesperrt = [], unterwegs = false, uhr = 0, profile = [];
+
+async function app(pfad, koerper) {
+  const opt = koerper === undefined ? {} : {method: 'POST',
+    headers: {'X-Clay': '1', 'Content-Type': 'application/json'}, body: JSON.stringify(koerper)};
+  const r = await fetch('app/' + pfad, opt);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.fehler || 'Fehler ' + r.status);
+  return d;
+}
+const mit = pfad => pfad + '?ziel=' + encodeURIComponent(ziel);
+
+function mensch(b) {
+  const einheiten = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (b >= 1000 && i < 4) { b /= 1000; i++; }
+  return (i > 2 ? b.toFixed(1).replace('.', ',') : Math.round(b)) + ' ' + einheiten[i];
+}
+
+function sage(text, schlecht) {
+  $('meldung').textContent = text;
+  $('meldung').className = schlecht ? 'fehler' : 'leise';
+}
+
+// Namen von Netzen, Platten und Geräten kommen von außen: alles nur als Text einsetzen.
+function balken(vater, titel, rechts, anteil) {
+  const zeile = clay.neu('div', '', vater, 'zeile');
+  clay.neu('span', titel, zeile);
+  clay.neu('span', rechts, zeile);
+  if (anteil === null || anteil === undefined) return;
+  clay.neu('i', '', clay.neu('div', '', vater, 'balken')).style.width = Math.max(0, Math.min(100, anteil)) + '%';
+}
+
+const belegt = s => s.gesamt ? 100 * s.belegt / s.gesamt : 0;
+const von = s => mensch(s.belegt) + ' von ' + mensch(s.gesamt);
+
+function zeigeLast(s) {
+  const v = $('last');
+  v.textContent = '';
+  v.hidden = false;
+  balken(v, 'Prozessor', s.cpu.gesamt + ' %', s.cpu.gesamt);
+  const kerne = clay.neu('div', '', v, 'kerne');
+  s.cpu.kerne.forEach((p, i) => {
+    const kern = clay.neu('div', '', kerne, 'kern');
+    kern.title = 'Kern ' + (i + 1) + ': ' + p + ' %';
+    clay.neu('i', '', kern).style.height = p + '%';
+  });
+  balken(v, 'Arbeitsspeicher', von(s.ram), belegt(s.ram));
+  if (s.swap.gesamt) balken(v, 'Auslagerung', von(s.swap), belegt(s.swap));
+  s.grafik.forEach(g => {
+    if (g.auslastung !== null && g.auslastung !== undefined) balken(v, 'Grafik', g.auslastung + ' %', g.auslastung);
+    else if (g.takt) balken(v, 'Grafik (Takt, keine Auslastung)', g.takt[0] + ' von ' + g.takt[1] + ' MHz', 100 * g.takt[0] / g.takt[1]);
+    else balken(v, 'Grafik', 'nicht messbar', null);
+    if (g.speicher_gesamt) balken(v, 'Grafikspeicher', mensch(g.speicher_belegt || 0) + ' von ' + mensch(g.speicher_gesamt),
+      100 * (g.speicher_belegt || 0) / g.speicher_gesamt);
+    const mehr = [g.name, g.temp ? g.temp + ' °C' : '', g.luefter === null || g.luefter === undefined ? '' : 'Lüfter ' + g.luefter + ' %'];
+    clay.neu('div', mehr.filter(Boolean).join(' · '), v, 'leise');
+  });
+  s.platten.forEach(p => balken(v, 'Platte ' + p.ort, mensch(p.gesamt - p.belegt) + ' frei von ' + mensch(p.gesamt), belegt(p)));
+  s.luefter.forEach(l => balken(v, l.name, l.upm + ' U/min', null));
+  if (s.akku) balken(v, 'Akku' + (s.akku.laedt ? ' (am Netz)' : ''), s.akku.prozent + ' %', s.akku.prozent);
+}
+
+function zeige(d) {
+  stand = d.stand;
+  gesperrt = d.gesperrt;
+  zeigeZiele(d.ziele);
+  $('kopf').textContent = stand.name + ' · ' + stand.system + (stand.bildschirm ? ' · Bildschirm ' + stand.bildschirm : '');
+  zeigeLast(stand);
+  Object.entries(KNOEPFE).forEach(([knopf, was]) => { $(knopf).disabled = gesperrt.includes(was); });
+  const u = stand.updates;
+  $('updates').textContent = u.laeuft ? 'Updates laufen …' : 'Updates';
+  if (u.laeuft) $('updates').disabled = true;
+  $('log').hidden = !u.zeilen;
+  $('log').textContent = (u.laeuft ? '' : u.ergebnis === 0 ? 'Letzte Updates: fertig.\n' : u.ergebnis === null ? '' : 'Letzte Updates: mit Fehlern.\n') + u.zeilen;
+  const e = stand.energie;
+  $('energie').hidden = !e || gesperrt.includes('energie');
+  if (e && document.activeElement !== $('regler')) {
+    profile = e.wahl;
+    $('regler').max = profile.length - 1;
+    $('regler').value = Math.max(0, profile.indexOf(e.jetzt));
+    $('profil').textContent = PROFIL[e.jetzt] || e.jetzt;
+  }
+  $('wlan').hidden = !stand.wlan_da || gesperrt.includes('wlan');
+  $('notizen').textContent = (gesperrt.length ? 'Gesperrt laut Notiz zu diesem Rechner: ' + gesperrt.join(', ') + '. ' : '') +
+    (d.hinweise ? '\n' + d.hinweise : '');
+  $('notizen').style.whiteSpace = 'pre-wrap';
+}
+
+function zeigeZiele(liste) {
+  const v = $('ziele');
+  v.hidden = liste.length < 2;
+  v.textContent = '';
+  liste.forEach(z => {
+    const knopf = clay.neu('button', z === 'hier' ? 'dieser Rechner' : z, v, z === ziel ? '' : 'zweit');
+    knopf.onclick = () => {
+      if (z === ziel) return;
+      ziel = z;
+      stand = null;
+      $('last').hidden = true;
+      $('wlan').open = false;
+      $('netze').textContent = '';
+      $('kopf').textContent = 'misst …';
+      $('log').hidden = true;
+      sage('');
+      Object.keys(KNOEPFE).forEach(k => { $(k).disabled = true; });
+      zeigeZiele(liste);
+      lade();
+    };
+  });
+}
+
+async function lade() {
+  clearTimeout(uhr);
+  if (unterwegs) return;
+  if (!document.hidden) {
+    unterwegs = true;
+    const fuer = ziel;
+    try {
+      const d = await app(mit('stand'));
+      if (fuer === ziel) { zeige(d); $('fehler').textContent = ''; }
+    } catch (f) {
+      if (fuer === ziel) $('fehler').textContent = f.message;
+    }
+    unterwegs = false;
+    if (fuer !== ziel) return lade();
+  }
+  // Andere Rechner werden per SSH gefragt: seltener.
+  uhr = setTimeout(lade, ziel === 'hier' ? 3000 : 15000);
+}
+
+async function tu(koerper) {
+  sage('…');
+  try {
+    sage((await app('tun', {...koerper, ziel})).meldung);
+  } catch (f) {
+    sage(f.message, true);
+  }
+  setTimeout(lade, 1500);
+}
+
+const achtung = () => stand && stand.teilt.length
+  ? '\n\nAchtung: Dieser Rechner teilt sein Netz weiter (' + stand.teilt.join(', ') + '). Geräte dahinter verlieren die Verbindung.' : '';
+const wer = () => '„' + (stand ? stand.name : ziel) + '“';
+
+$('neustart').onclick = () => { if (confirm(wer() + ' neu starten? Laufende Sitzungen enden.' + achtung())) tu({aktion: 'neustart'}); };
+$('standby').onclick = () => {
+  if (confirm(wer() + ' in den Standby schicken? Von der App aus lässt er sich nicht wieder wecken.' + achtung())) tu({aktion: 'standby'});
+};
+$('an').onclick = () => tu({aktion: 'bildschirm', an: true});
+$('aus').onclick = () => tu({aktion: 'bildschirm', an: false});
+$('updates').onclick = () => {
+  if (confirm('Systemupdates auf ' + wer() + ' installieren? Das dauert und lädt einiges aus dem Netz.')) tu({aktion: 'updates'});
+};
+$('entschlacken').onclick = async () => {
+  const knopf = $('entschlacken');
+  knopf.disabled = true;
+  sage('schaue nach, was weg kann …');
+  try {
+    const posten = (await app(mit('aufraeumen'))).aufraeumen;
+    if (!posten.some(p => p.bytes || p.dateien)) sage('Nichts zu holen.');
+    else if (confirm('Auf ' + wer() + ' endgültig löschen?\n\n' +
+        posten.map(p => p.was + ': ' + mensch(p.bytes) + ' (' + p.dateien + ' Dateien)').join('\n'))) await tu({aktion: 'entschlacken'});
+    else sage('');
+  } catch (f) {
+    sage(f.message, true);
+  }
+  knopf.disabled = gesperrt.includes('entschlacken');
+};
+$('regler').oninput = () => { $('profil').textContent = PROFIL[profile[+$('regler').value]] || ''; };
+$('regler').onchange = () => { tu({aktion: 'energie', profil: profile[+$('regler').value]}); $('regler').blur(); };
+
+async function ladeNetze() {
+  const v = $('netze');
+  v.textContent = '';
+  clay.neu('div', 'sucht …', v, 'leise');
+  try {
+    const w = (await app(mit('wlan'))).wlan;
+    v.textContent = '';
+    if (!w) { clay.neu('div', 'Hier gibt es kein WLAN.', v, 'leise'); return; }
+    w.netze.forEach(n => {
+      const zeile = clay.neu('div', '', v, 'netz');
+      clay.neu('span', (n.aktiv ? '✓ ' : '') + n.ssid, zeile);
+      clay.neu('span', n.signal + ' % · ' + (n.schutz || 'offen') + (n.bekannt ? ' · bekannt' : ''), zeile, 'leise');
+      zeile.onclick = () => waehle(n, zeile);
+    });
+    $('hotspotstand').textContent = w.hotspot ? 'Läuft: ' + w.hotspot.ssid : 'Aus.';
+    if (w.hotspot && !$('hname').value) $('hname').value = w.hotspot.ssid;
+  } catch (f) {
+    v.textContent = '';
+    clay.neu('div', f.message, v, 'fehler');
+  }
+}
+
+function waehle(n, zeile) {
+  const alt = $('anmelden');
+  if (alt) alt.remove();
+  const kasten = document.createElement('div');
+  kasten.id = 'anmelden';
+  zeile.after(kasten);
+  const feld = clay.neu('input', '', kasten);
+  feld.type = 'password';
+  feld.autocomplete = 'new-password';
+  feld.placeholder = n.bekannt ? 'Kennwort (leer: das gespeicherte)' : n.schutz ? 'Kennwort' : 'offenes Netz';
+  clay.neu('button', 'Verbinden', kasten).onclick = async () => {
+    if (!confirm('Mit „' + n.ssid + '“ verbinden? Hängt die App an der jetzigen Verbindung, reißt sie ab.' + achtung())) return;
+    await tu({aktion: 'wlan', ssid: n.ssid, kennwort: feld.value});
+    setTimeout(ladeNetze, 2000);
+  };
+}
+
+$('wlan').addEventListener('toggle', () => { if ($('wlan').open && !$('netze').childNodes.length) ladeNetze(); });
+$('suchen').onclick = ladeNetze;
+$('han').onclick = async () => {
+  const ssid = $('hname').value.trim(), kennwort = $('hpw').value;
+  if (!ssid || kennwort.length < 8) { sage('Für den Hotspot braucht es einen Namen und ein Kennwort ab 8 Zeichen.', true); return; }
+  if (!confirm('Das WLAN von ' + wer() + ' wird zum Hotspot „' + ssid + '“; die jetzige WLAN-Verbindung endet.' + achtung())) return;
+  await tu({aktion: 'hotspot', an: true, ssid, kennwort});
+  setTimeout(ladeNetze, 2000);
+};
+$('haus').onclick = async () => {
+  if (!confirm('Hotspot ausschalten? Wer darüber verbunden ist, fliegt raus.')) return;
+  await tu({aktion: 'hotspot', an: false});
+  setTimeout(ladeNetze, 2000);
+};
+
+const r = () => ({rechner: ziel});
+clay.karte({titel: 'Auftrag', werkzeug: 'auftrag', knopf: 'Losschicken', werte: () => ({...r(), warten: 20}), felder: [
+  {name: 'text', label: 'Was soll passieren? (installieren, entfernen, Dienste …)', art: 'lang', pflicht: true}]});
 clay.karte({titel: 'Ergebnis', werkzeug: 'ergebnis', knopf: 'Nachsehen', werte: r});
 clay.karte({titel: 'Steckbrief des Rechners', werkzeug: 'system', knopf: 'Erheben', werte: r, dauert: 'ein paar Sekunden'});
-clay.karte({titel: 'Neu starten', werkzeug: 'auftrag', knopf: 'Neu starten', bestaetigen: 'Den gewählten Rechner wirklich neu starten?',
-  werte: () => ({...r(), text: 'Starte den Rechner neu.', warten: 30})});
 clay.karte({titel: 'Modell', werkzeug: 'modell', knopf: 'Übernehmen', felder: [{name: 'modell', label: 'Modell der Admin-Sitzungen', art: 'liste',
   quelle: {werkzeug: 'modell', lies: t => JSON.parse(t).auswahl.map(x => x[0])}}]});
 clay.karte({titel: 'Abbrechen', werkzeug: 'beenden', knopf: 'Abbrechen und frisch beginnen', werte: r,
   bestaetigen: 'Laufenden Auftrag abbrechen und die Sitzung vergessen?'});
 clay.einrichtung({titel: 'Weitere Rechner', hinweis: 'SSH-Namen aus ~/.ssh/config des Rechners mit dem Bot; die Anmeldung muss ohne Passwort gehen.'});
 clay.alle();
+
+document.addEventListener('visibilitychange', () => { if (!document.hidden) lade(); });
+lade();
 </script>
 </body>
 </html>
