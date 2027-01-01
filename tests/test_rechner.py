@@ -104,6 +104,17 @@ class Test(unittest.TestCase):
         R.rufe_claude("hier", "sonnet", "abc", True, "s.md", "weiter", run=run)
         self.assertIn("--resume", gesehen["befehl"])
 
+    def test_grafik_umgebung(self):
+        class Aus:
+            stdout = "DISPLAY=:0\nHOME=/x\nGEHEIM=nein\nXDG_CURRENT_DESKTOP=$'a\\nb'\nWAYLAND_DISPLAY=wayland-0\n"
+        u = R.grafik_umgebung(run=lambda *a, **k: Aus())
+        if R.WINDOWS or not R.shutil.which("systemctl"):
+            self.assertEqual(u, {})
+        else:
+            self.assertEqual((u["DISPLAY"], u["WAYLAND_DISPLAY"]), (":0", "wayland-0"))
+            self.assertNotIn("GEHEIM", u)
+            self.assertNotIn("XDG_CURRENT_DESKTOP", u)
+
     def test_mcp(self):
         liste = M.antworten({"id": 1, "method": "tools/list"})["result"]["tools"]
         self.assertEqual({"auftrag", "ergebnis", "status", "modell", "system", "beenden"}, {t["name"] for t in liste})

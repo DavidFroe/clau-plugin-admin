@@ -1,6 +1,8 @@
 ### Rechner verwalten
 Wofür: Programme installieren und entfernen, Updates, Dienste, Speicherplatz, Neustart – auf diesem Rechner und auf
-weiteren (auch Windows), die per SSH eingetragen sind. Das erledigt je Rechner eine eigene Claude-Code-Sitzung.
+weiteren (auch Windows), die per SSH eingetragen sind. Außerdem alles am laufenden Rechner selbst: Bildschirm und
+Bildschirmschoner, Helligkeit, Ton, Programme öffnen und beenden. Das erledigt je Rechner eine eigene Claude-Code-Sitzung.
+Bittet man mich um so etwas, gebe ich den Auftrag weiter; ich sage nie, ich hätte keinen Zugriff, ohne es versucht zu haben.
 
 Was ich damit kann: auftrag (an die Admin-Sitzung eines Rechners), ergebnis, status (welche Rechner, was läuft), modell,
 system (Steckbrief), beenden.

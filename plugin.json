@@ -1,6 +1,6 @@
 {
   "name": "rechner",
-  "titel": "Rechner verwalten (Admin-Sitzung, Linux und Windows)",
+  "titel": "Admin: Rechner steuern (führt aus, Linux und Windows)",
   "schalter": "CLAU_RECHNER",
   "standard": "0",
   "mcp": "rechner_mcp.py",

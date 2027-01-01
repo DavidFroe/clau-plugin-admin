@@ -230,6 +230,29 @@ def sauber():
     return u
 
 
+GRAFIK = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_SESSION_TYPE",
+          "XDG_CURRENT_DESKTOP", "DESKTOP_SESSION")
+
+
+def grafik_umgebung(run=subprocess.run):
+    """Die Variablen der angemeldeten Desktop-Sitzung (Linux). Der Aufrufer (Bot, Dienst) läuft oft ohne sie, dann
+    erreicht man Bildschirm, Bildschirmschoner und Ton nicht."""
+    if WINDOWS or not shutil.which("systemctl"):
+        return {}
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", "/run/user/%d" % os.getuid())
+    try:
+        r = run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=10, env=env)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    aus = {"XDG_RUNTIME_DIR": env["XDG_RUNTIME_DIR"]}
+    for zeile in (r.stdout or "").splitlines():
+        name, gleich, wert = zeile.partition("=")
+        if gleich and name in GRAFIK and not wert.startswith("$'"):
+            aus[name] = wert
+    return aus
+
+
 def claude_programm():
     p = shutil.which("claude")
     if p:
@@ -270,6 +293,9 @@ def antwort_aus(ausgabe):
 def rufe_claude(ziel, m, sitzung, fort, systemdatei, text, run=subprocess.run):
     zusatz = ["--append-system-prompt-file", systemdatei, "--output-format", "json", "--strict-mcp-config"]
     umgebung = sauber()
+    if ziel == "hier":
+        for name, wert in grafik_umgebung().items():
+            umgebung.setdefault(name, wert)
     umgebung["CLAU_RECHNER_SITZUNG"] = ziel
     arbeit = ordner(ziel)
     if m.startswith("owl:"):
