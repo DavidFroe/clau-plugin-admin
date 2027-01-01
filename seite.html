@@ -17,6 +17,9 @@
   .kerne { display: grid; grid-template-columns: repeat(auto-fill, minmax(22px, 1fr)); gap: 4px; margin-top: 6px; }
   .kern { height: 34px; border-radius: 4px; background: var(--rand); display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
   .kern i { display: block; background: var(--akzent); }
+  .verlauf { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; height: 40px; margin-top: 6px; }
+  .verlauf div { background: var(--rand); border-radius: 2px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+  .verlauf i { display: block; background: var(--akzent); }
   .knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
   .knoepfe button { margin: 0; padding: 11px 6px; }
   .netz { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--rand); cursor: pointer; }
@@ -128,12 +131,25 @@ function zeigeLast(s) {
   balken(v, 'Arbeitsspeicher', von(s.ram), belegt(s.ram));
   if (s.swap.gesamt) balken(v, 'Auslagerung', von(s.swap), belegt(s.swap));
   s.grafik.forEach(g => {
-    if (g.auslastung !== null && g.auslastung !== undefined) balken(v, 'Grafik', g.auslastung + ' %', g.auslastung);
+    if (g.verlauf) {
+      balken(v, 'Grafik', 'jetzt ' + g.auslastung + ' % · Spitze ' + g.verlauf.spitze + ' %', g.auslastung);
+      const t = clay.neu('div', '', v, 'verlauf');
+      // Rechts ist jetzt; fehlt noch Vorgeschichte, bleiben links leere Plätze.
+      const leer = Array(Math.max(0, 30 - g.verlauf.balken.length)).fill(null);
+      leer.concat(g.verlauf.balken.slice(-30)).forEach(p => {
+        const s = clay.neu('div', '', t);
+        if (p !== null) clay.neu('i', '', s).style.height = Math.max(p, 2) + '%';
+      });
+      const min = Math.max(1, Math.round(g.verlauf.sekunden / 60));
+      clay.neu('div', (g.verlauf.sekunden < 50 ? 'letzte ' + g.verlauf.sekunden + ' s' : 'letzte ' + min + ' min') +
+        ' · Mittel ' + g.verlauf.mittel + ' % · je Balken der höchste Wert aus 10 s', v, 'leise');
+    } else if (g.auslastung !== null && g.auslastung !== undefined) balken(v, 'Grafik', g.auslastung + ' %', g.auslastung);
     else if (g.takt) balken(v, 'Grafik (Takt, keine Auslastung)', g.takt[0] + ' von ' + g.takt[1] + ' MHz', 100 * g.takt[0] / g.takt[1]);
     else balken(v, 'Grafik', 'nicht messbar', null);
     if (g.speicher_gesamt) balken(v, 'Grafikspeicher', mensch(g.speicher_belegt || 0) + ' von ' + mensch(g.speicher_gesamt),
       100 * (g.speicher_belegt || 0) / g.speicher_gesamt);
-    const mehr = [g.name, g.temp ? g.temp + ' °C' : '', g.luefter === null || g.luefter === undefined ? '' : 'Lüfter ' + g.luefter + ' %'];
+    const mehr = [g.name, g.temp ? g.temp + ' °C' : '', g.watt ? Math.round(g.watt) + ' W' : '',
+      g.luefter === null || g.luefter === undefined ? '' : 'Lüfter ' + g.luefter + ' %'];
     clay.neu('div', mehr.filter(Boolean).join(' · '), v, 'leise');
   });
   s.platten.forEach(p => balken(v, 'Platte ' + p.ort, mensch(p.gesamt - p.belegt) + ' frei von ' + mensch(p.gesamt), belegt(p)));

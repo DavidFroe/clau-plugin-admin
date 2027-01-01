@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 TAGE_TEMP = 3
@@ -114,10 +115,106 @@ def platten():
     return alle
 
 
+# ---- Grafik-Verlauf ----
+# nvidia-smi nennt nur den Augenblick: Eine Anfrage an ein Modell dauert oft kürzer als der Abstand zweier Messungen,
+# und die Anzeige stünde immer bei 0 %. Der Treiber selbst misst etwa 5-mal je Sekunde und hebt die letzten Sekunden
+# auf; die werden hier eingesammelt.
+
+VERLAUF_S, ABSCHNITT_S, HOLEN_S = 300, 10, 8
+NACHLAUF_S = 900  # so lange nach dem letzten Hinsehen weitersammeln; dauernd hielte es auf Laptops die Karte wach
+_gesehen = 0.0
+_proben = {}  # Kartennummer → {Zeit in Mikrosekunden: Prozent}
+_proben_sperre = threading.Lock()
+_sammler = None
+
+
+def _nvml_proben():
+    """{Kartennummer: [(Zeit in Mikrosekunden, Prozent)]} aus dem Puffer des Treibers, {} ohne NVIDIA."""
+    import ctypes as c
+
+    class Wert(c.Union):
+        _fields_ = [("d", c.c_double), ("u", c.c_uint), ("ull", c.c_ulonglong)]
+
+    class Probe(c.Structure):
+        _fields_ = [("zeit", c.c_ulonglong), ("wert", Wert)]
+
+    try:
+        n = c.CDLL("libnvidia-ml.so.1")
+        if n.nvmlInit_v2() != 0:
+            return {}
+        try:
+            alle, anzahl = {}, c.c_uint()
+            n.nvmlDeviceGetCount_v2(c.byref(anzahl))
+            for i in range(anzahl.value):
+                karte, art, viele = c.c_void_p(), c.c_int(), c.c_uint(0)
+                n.nvmlDeviceGetHandleByIndex_v2(i, c.byref(karte))
+                seit = c.c_ulonglong(0)
+                # 1 = Auslastung; erst ohne Puffer fragen, wie viele es sind
+                n.nvmlDeviceGetSamples(karte, 1, seit, c.byref(art), c.byref(viele), None)
+                puffer = (Probe * max(viele.value, 1))()
+                if n.nvmlDeviceGetSamples(karte, 1, seit, c.byref(art), c.byref(viele), puffer) == 0:
+                    alle[i] = [(p.zeit, min(p.wert.u, 100)) for p in puffer[:viele.value] if p.zeit]
+            return alle
+        finally:
+            n.nvmlShutdown()
+    except (OSError, AttributeError):
+        return {}
+
+
+def grafik_sammeln(jetzt=None):
+    """Neue Messungen zum Verlauf legen und Altes vergessen. True, wenn es hier etwas zu sammeln gibt."""
+    neu = _nvml_proben()
+    grenze = ((jetzt or time.time()) - VERLAUF_S) * 1e6
+    with _proben_sperre:
+        for karte, proben in neu.items():
+            alle = _proben.setdefault(karte, {})
+            alle.update(proben)
+            for zeit in [z for z in alle if z < grenze]:
+                del alle[zeit]
+    return bool(neu)
+
+
+def grafik_verlauf(karte):
+    """Spitze, Mittel und je Abschnitt der höchste Wert (alt → neu) der letzten Minuten; None ohne Messungen."""
+    with _proben_sperre:
+        alle = sorted(_proben.get(karte, {}).items())
+    if not alle:
+        return None
+    ende = alle[-1][0]
+    abschnitte = {}
+    for zeit, wert in alle:
+        nr = int((ende - zeit) / (ABSCHNITT_S * 1e6))
+        abschnitte[nr] = max(wert, abschnitte.get(nr, 0))
+    return {"spitze": max(w for _, w in alle), "mittel": round(sum(w for _, w in alle) / len(alle)),
+            "balken": [abschnitte.get(nr, 0) for nr in range(max(abschnitte), -1, -1)],
+            "sekunden": round((ende - alle[0][0]) / 1e6)}
+
+
+def _sammeln_im_hintergrund():
+    """Im dauerhaft laufenden Dienst eine Weile weitersammeln, auch wenn die Seite gerade zu ist."""
+    global _sammler, _gesehen
+    _gesehen = time.time()
+    # Über SSH läuft diese Datei einmal und endet: dort lohnt kein Faden.
+    if __name__ == "__main__" or (_sammler and _sammler.is_alive()):
+        return
+    hier = globals()
+
+    def lauf_weiter():
+        # Nach einem Update des Plugins gibt es eine neue Fassung dieses Moduls: dann hört die alte auf.
+        while time.time() - _gesehen < NACHLAUF_S and getattr(sys.modules.get(__name__), "__dict__", None) is hier:
+            grafik_sammeln()
+            time.sleep(HOLEN_S)
+
+    _sammler = threading.Thread(target=lauf_weiter, daemon=True)
+    _sammler.start()
+
+
 def grafik():
     aus = []
     if shutil.which("nvidia-smi"):
-        rc, text, _ = lauf(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,fan.speed",
+        if grafik_sammeln():
+            _sammeln_im_hintergrund()
+        rc, text, _ = lauf(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,fan.speed,power.draw",
                             "--format=csv,noheader,nounits"])
         for z in text.splitlines() if rc == 0 else []:
             f = [x.strip() for x in z.split(",")]
@@ -125,7 +222,8 @@ def grafik():
                 continue
             mib = [_zahl(f[2]), _zahl(f[3])]
             aus.append({"name": f[0], "auslastung": _zahl(f[1]), "speicher_belegt": mib[0] and mib[0] * 2**20 if mib[0] != 0 else 0,
-                        "speicher_gesamt": mib[1] * 2**20 if mib[1] else None, "temp": _zahl(f[4]), "luefter": _zahl(f[5])})
+                        "speicher_gesamt": mib[1] * 2**20 if mib[1] else None, "temp": _zahl(f[4]), "luefter": _zahl(f[5]),
+                        "watt": _zahl(f[6]) if len(f) > 6 else None, "verlauf": grafik_verlauf(len(aus))})
     nvidia = bool(aus)
     for karte in sorted(glob.glob("/sys/class/drm/card[0-9]*")):
         geraet = os.path.join(karte, "device")

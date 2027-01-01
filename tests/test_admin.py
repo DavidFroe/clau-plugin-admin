@@ -173,6 +173,36 @@ class Test(unittest.TestCase):
         A._art.clear()
 
 
+class Verlauf(unittest.TestCase):
+    """Die Grafik-Auslastung über die Zeit; der Treiber wird nur gespielt."""
+
+    def setUp(self):
+        G._proben.clear()
+        self.addCleanup(G._proben.clear)
+
+    def test_kurze_spitzen_bleiben_sichtbar_und_altes_faellt_raus(self):
+        t = 1_000_000
+        proben = [(t - 400, 100), (t - 25, 0), (t - 24, 87), (t - 12, 3), (t - 1, 0), (t, 0)]
+        with mock.patch.object(G, "_nvml_proben", return_value={0: [(s * 10 ** 6, w) for s, w in proben]}):
+            self.assertTrue(G.grafik_sammeln(jetzt=t))
+        v = G.grafik_verlauf(0)
+        self.assertEqual((87, 18, [87, 3, 0], 25), (v["spitze"], v["mittel"], v["balken"], v["sekunden"]))
+        self.assertIsNone(G.grafik_verlauf(1))
+
+    def test_sammelt_nur_eine_weile_nach_dem_letzten_hinsehen(self):
+        with mock.patch.object(G, "_nvml_proben", return_value={}), mock.patch.object(G, "HOLEN_S", 0.01), \
+                mock.patch.object(G, "NACHLAUF_S", 0.05):
+            G._sammeln_im_hintergrund()
+            self.assertTrue(G._sammler.is_alive())
+            G._sammler.join(2)
+            self.assertFalse(G._sammler.is_alive())
+
+    def test_ohne_nvidia_nichts(self):
+        with mock.patch.object(G, "_nvml_proben", return_value={}):
+            self.assertFalse(G.grafik_sammeln())
+        self.assertIsNone(G.grafik_verlauf(0))
+
+
 class Tmux:
     """Spielt tmux: zwei echte Sitzungen, dazu der Bot und das Koppelfenster, die nie dazugehören dürfen."""
 

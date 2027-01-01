@@ -15,7 +15,9 @@ Gesteuert über den Bot (MCP) oder den Reiter „Admin“ in der App clay.
 Ist das Plugin eingeschaltet, bekommt clay einen eigenen Reiter:
 
 - Auslastung: Prozessor (je Kern), Arbeitsspeicher, Auslagerung, Grafik, Platten, Lüfter und Akku, soweit der Rechner
-  das ohne Root nennt. Intel-Grafik nennt unter Linux nur den Takt.
+  das ohne Root nennt. Intel-Grafik nennt unter Linux nur den Takt. Bei NVIDIA zeigt
+  der Reiter außerdem den Verlauf der letzten 5 Minuten mit Spitze und Mittel: Ein kurzer Auftrag wäre zwischen zwei
+  Messungen sonst unsichtbar.
 - Knöpfe: Standby, Neustart, Bildschirm an/aus, Updates (Paketverwaltung, flatpak, snap; Windows: winget und Windows
   Update) und Entschlacken (Papierkorb, eigene temporäre Dateien, die seit drei Tagen unberührt sind, geladene Pakete).
 - Sitzungen (nur Linux): welche Claude-Code-Sitzungen laufen, was sie gerade zeigen, wie lange sie still sind und wie
